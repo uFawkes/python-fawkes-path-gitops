@@ -1,0 +1,79 @@
+# Requests for the staging canary, so its error-rate check has real ones to measure (uFawkes/fawkes#3556).
+# Staging only, by the owner's decision: a production canary with no traffic still pauses for a person.
+# It runs as its own canary step. A Job still running in a background analysis at the end of a rollout is
+# marked Inconclusive.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: python-fawkes-path-synthetic-traffic
+  labels:
+    app: python-fawkes-path
+    component: progressive-delivery
+    managed-by: fawkes
+spec:
+  args:
+    - name: target-url
+      value: http://python-fawkes-path-canary
+    - name: paths
+      value: "/ /health"
+    # Past the error-rate check's last measurement, 210 s after the rollout starts.
+    - name: seconds
+      value: "240"
+  metrics:
+    - name: synthetic-traffic
+      count: 1
+      failureLimit: 0
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 420
+            template:
+              metadata:
+                labels:
+                  # Not the service's own app label, or its Service would send requests to this pod.
+                  app: python-fawkes-path-synthetic-traffic
+                  app.kubernetes.io/part-of: fawkes
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                securityContext:
+                  runAsNonRoot: true
+                  runAsUser: 100
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                  - name: traffic
+                    image: docker.io/curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+                    command: [sh, -c]
+                    args:
+                      # It does not judge the responses (the error-rate check does). It fails only if
+                      # nothing answered at all.
+                      - |
+                        set -u
+                        end=$(($(date +%s) + {{args.seconds}}))
+                        sent=0
+                        unanswered=0
+                        while [ "$(date +%s)" -lt "$end" ]; do
+                          for p in {{args.paths}}; do
+                            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+                              -A fawkes-synthetic-canary -H 'X-Fawkes-Synthetic: true' "{{args.target-url}}$p")
+                            sent=$((sent + 1))
+                            [ "$code" = 000 ] && unanswered=$((unanswered + 1))
+                          done
+                          sleep 1
+                        done
+                        echo "sent $sent requests, $unanswered with no response"
+                        [ "$sent" -gt "$unanswered" ]
+                    resources:
+                      requests:
+                        cpu: 10m
+                        memory: 16Mi
+                      limits:
+                        cpu: 100m
+                        memory: 64Mi
+                    securityContext:
+                      allowPrivilegeEscalation: false
+                      readOnlyRootFilesystem: true
+                      capabilities:
+                        drop: [ALL]
