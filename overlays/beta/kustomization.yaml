@@ -4,6 +4,7 @@ kind: Kustomization
 
 resources:
   - ../../base
+  - synthetic-traffic.yaml
 
 # Overrides the hard-coded namespace on every object, including the base's
 # ServiceAccount, ServiceMonitor and AnalysisTemplate.
@@ -18,6 +19,13 @@ patches:
       - op: replace
         path: /spec/strategy/canary/analysis/args/1/value
         value: staging
+      # Send traffic while the canary is up (uFawkes/fawkes#3556).
+      - op: add
+        path: /spec/strategy/canary/steps/2
+        value:
+          analysis:
+            templates:
+              - templateName: python-fawkes-path-synthetic-traffic
   # One host per environment, or the three ingresses collide.
   - target:
       kind: Ingress
