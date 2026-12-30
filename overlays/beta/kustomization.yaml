@@ -26,6 +26,36 @@ patches:
           analysis:
             templates:
               - templateName: python-fawkes-path-synthetic-traffic
+      # SEEDED FAULT, staging only, to prove the canary check (uFawkes/fawkes#3936). REVERT AFTER THE RUN.
+      # Same image, one extra middleware: 500 for requests with the synthetic-traffic header, so probes and
+      # the smoke test still pass and only the error-rate check can stop the rollout.
+      - op: add
+        path: /spec/template/spec/containers/0/command
+        value: [/cnb/lifecycle/launcher]
+      - op: add
+        path: /spec/template/spec/containers/0/args
+        value:
+          - --
+          - python
+          - -c
+          - |
+            import uvicorn
+            from fastapi.responses import PlainTextResponse
+            from starlette.middleware import Middleware
+            from starlette.middleware.base import BaseHTTPMiddleware
+
+            from app.main import app
+
+
+            async def seeded_fault(request, call_next):
+                if request.headers.get("x-fawkes-synthetic") == "true":
+                    return PlainTextResponse("seeded fault", status_code=500)
+                return await call_next(request)
+
+
+            # Appended, so it is innermost and the service's own metrics middleware counts the 500.
+            app.user_middleware.append(Middleware(BaseHTTPMiddleware, dispatch=seeded_fault))
+            uvicorn.run(app, host="0.0.0.0", port=8000)
   # One host per environment, or the three ingresses collide.
   - target:
       kind: Ingress
