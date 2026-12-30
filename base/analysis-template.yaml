@@ -60,6 +60,7 @@ spec:
       value: python-fawkes-path
     - name: namespace
       value: fawkes
+    - name: canary-hash
     - name: error-rate-threshold
       # Maximum acceptable error rate (0.05 = 5%) during canary.
       value: "0.05"
@@ -101,9 +102,9 @@ spec:
           # series. The denominator has no fallback, so a missing metric errors.
           query: |
             (sum(rate(http_requests_total{
-              namespace="{{args.namespace}}", service="{{args.service-name}}", status=~"5.."
+              namespace="{{args.namespace}}", service="{{args.service-name}}", pod=~"python-fawkes-path-{{args.canary-hash}}-.+", status=~"5.."
             }[2m])) or vector(0))
             /
             sum(rate(http_requests_total{
-              namespace="{{args.namespace}}", service="{{args.service-name}}"
+              namespace="{{args.namespace}}", service="{{args.service-name}}", pod=~"python-fawkes-path-{{args.canary-hash}}-.+"
             }[2m]))
