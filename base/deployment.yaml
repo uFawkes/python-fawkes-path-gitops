@@ -118,7 +118,7 @@ spec:
         fsGroup: 1001
       containers:
         - name: python-fawkes-path
-          image: ghcr.io/paruff/python-fawkes-path:a60d6a3
+          image: ghcr.io/paruff/python-fawkes-path:5f3e36c
           imagePullPolicy: Always
           ports:
             - name: http
